@@ -1,0 +1,27 @@
+name: Strompreis-Prognose
+version: "0.1.0"
+slug: strompreis_prognose
+description: 48-h-Prognose des Day-Ahead-Strompreises (AT) mit Wetter, Flusspegeln und laufender Erfolgskontrolle
+arch:
+  - aarch64
+  - amd64
+init: false
+startup: application
+boot: auto
+homeassistant_api: true
+services:
+  - mqtt:need
+options:
+  postleitzahl: ""
+  land: AT
+  entsoe_token: ""
+  trainingstage: 540
+  prognose_stunden: 48
+  log_level: info
+schema:
+  postleitzahl: str?
+  land: list(AT|DE)
+  entsoe_token: password?
+  trainingstage: int(120,1500)
+  prognose_stunden: int(24,72)
+  log_level: list(debug|info|warning)
