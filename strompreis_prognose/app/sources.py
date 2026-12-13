@@ -328,3 +328,55 @@ def entsoe_features(token: str, start: pd.Timestamp, end: pd.Timestamp) -> pd.Da
     df["residuallast"] = (df.get("last_de_lu", 0) + df.get("last_at", 0)
                           - df.get("ee_de_lu", 0).fillna(0) - df.get("ee_at", 0).fillna(0))
     return df
+
+
+# ---------------------------------------------------------------------------
+# energy-charts.info (Fraunhofer ISE): Day-Ahead-Prognosen ohne Anmeldung
+# ---------------------------------------------------------------------------
+EC_URL = "https://api.energy-charts.info/public_power_forecast"
+EC_TYPES = {"de_lu": ("de", ("load",), ("wind_onshore", "wind_offshore", "solar")),
+            "at": ("at", ("load",), ("wind_onshore", "solar"))}
+
+
+def _ec_series(country: str, ptype: str, start: pd.Timestamp, end: pd.Timestamp) -> pd.Series:
+    """Eine Prognosereihe (MW, Viertelstunden) als Stundenmittel. Noch nicht veröffentlichte
+    Werte liefert die Schnittstelle als null; sie fallen hier weg."""
+    params = {"country": country, "production_type": ptype, "forecast_type": "day-ahead",
+              "start": start.tz_convert("Europe/Vienna").strftime("%Y-%m-%d"),
+              "end": end.tz_convert("Europe/Vienna").strftime("%Y-%m-%d")}
+    r = HTTP.get(EC_URL, params=params, timeout=TIMEOUT)
+    if r.status_code == 404:  # "no content available", z. B. für einen Zeitraum ohne Daten
+        return pd.Series(dtype=float)
+    r.raise_for_status()
+    js = r.json()
+    s = pd.Series(js.get("forecast_values") or [], dtype=float,
+                  index=pd.to_datetime(js.get("unix_seconds") or [], unit="s", utc=True)).dropna()
+    if s.empty:
+        return s
+    h = s.resample("1h")
+    # nur volle Stunden übernehmen (4 Viertelstunden), sonst wäre der Rand verzerrt
+    return h.mean()[h.count() == 4]
+
+
+def energy_charts_features(start: pd.Timestamp, end: pd.Timestamp, chunk_days: int = 90) -> pd.DataFrame:
+    """Lastprognose und Wind/PV-Prognose für DE und AT im gleichen Format wie entsoe_features,
+    damit das Modell beide Quellen gleich behandelt."""
+    parts = []
+    t = start.normalize()
+    while t < end:
+        t2 = min(t + pd.Timedelta(days=chunk_days), end)
+        cols = {}
+        for z, (country, load_types, ee_types) in EC_TYPES.items():
+            cols[f"last_{z}"] = _ec_series(country, load_types[0], t, t2)
+            ee = [_ec_series(country, et, t, t2) for et in ee_types]
+            ee = [x for x in ee if not x.empty]
+            # Summe nur dort, wo alle Teile vorliegen
+            cols[f"ee_{z}"] = pd.concat(ee, axis=1).sum(axis=1, min_count=len(ee)) if ee else pd.Series(dtype=float)
+        parts.append(pd.DataFrame(cols))
+        t = t2
+    df = pd.concat(parts).sort_index() if parts else pd.DataFrame()
+    if df.empty:
+        return df
+    df = df[~df.index.duplicated(keep="last")]
+    df["residuallast"] = df["last_de_lu"] + df["last_at"] - df["ee_de_lu"] - df["ee_at"]
+    return df

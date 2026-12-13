@@ -9,7 +9,7 @@ import requests
 log = logging.getLogger(__name__)
 PREFIX = "strompreis_prognose"
 DEVICE = {"identifiers": ["strompreis_prognose_app"], "name": "Strompreis-Prognose",
-          "manufacturer": "Eigenbau", "model": "LightGBM 48 h", "sw_version": "0.1.3"}
+          "manufacturer": "Eigenbau", "model": "LightGBM 48 h", "sw_version": "0.2.0"}
 AVAIL = f"{PREFIX}/status"
 
 # object_id -> Discovery-Konfiguration

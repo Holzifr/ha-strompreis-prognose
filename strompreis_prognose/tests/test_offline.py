@@ -57,9 +57,22 @@ sources.river_history = lambda a, b: RIV[(RIV.index >= a.normalize()) & (RIV.ind
 sources.river_forecast = lambda: RIV[RIV.index >= NOW.normalize() - pd.Timedelta(days=7)]
 sources.ha_location = lambda: (48.3, 14.3)
 
+# synthetische Last/Wind/PV-Prognosen (energy-charts), nur soweit "veröffentlicht"
+EC_KNOWN = model.known_until(pd.DatetimeIndex([NOW]), model.ENTSOE_HOUR)[0]
+EC = pd.DataFrame({"last_de_lu": 55000 + 8000 * daily / 40 + 300 * feat["hdd_de"].to_numpy(),
+                   "ee_de_lu": 40000 * feat["wind_de_power"].to_numpy() + 30 * feat["solar_de_wm2"].to_numpy(),
+                   "last_at": 6500 + 900 * daily / 40, "ee_at": 2 * feat["solar_at_wm2"].to_numpy()}, index=IDX)
+EC["residuallast"] = EC.last_de_lu + EC.last_at - EC.ee_de_lu - EC.ee_at
+EC_CALLS = []
+def fake_ec(a, b):
+    EC_CALLS.append((a, b))
+    return EC[(EC.index >= a) & (EC.index < b) & (EC.index <= EC_KNOWN)]
+sources.energy_charts_features = fake_ec
+
 opts = main.load_options(); opts.update(trainingstage=360, prognose_stunden=48)
 app = main.App(opts, publisher=None)
 assert "lokal" in app.points
+assert app.lastquelle() == "energy-charts"
 t0 = time.time(); app.update_data(); print(f"Daten: {time.time()-t0:.1f}s")
 fr = app.frame(NOW)
 print("Merkmale:", len(fr.feature_names))
@@ -116,9 +129,30 @@ def down(*_a, **_k):
 sources.weather_forecast = down
 sources.awattar_prices = down
 sources.river_history = down
+sources.energy_charts_features = down
 app.cycle()
 assert app.status["phase"] == "OK mit Warnung", app.status
-assert len(app.status["warnungen"]) == 3, app.status["warnungen"]
+assert len(app.status["warnungen"]) == 4, app.status["warnungen"]
 out = app.publish(NOW, fc)
 assert out["status"][1]["warnungen"] and out["status"][1]["letzte_prognose"]
 print("Ausfall-Test OK:", app.status["warnungen"][0][:70], "...")
+
+# energy-charts: Merkmale im Modell, Abruf läuft
+assert any(n.startswith(("last_", "ee_", "residuallast")) for n in fr.feature_names), fr.feature_names
+assert EC_CALLS and EC_CALLS[0][0] < NOW - pd.Timedelta(days=300), "Historie muss einmalig geholt werden"
+print("energy-charts-Merkmale OK:", [n for n in fr.feature_names if n.startswith(("last_", "ee_", "resid"))])
+
+# Auswertung einer echten Antwort: null-Werte und angebrochene Stunden fallen weg
+class R:
+    status_code = 200
+    def raise_for_status(self): pass
+    def json(self):
+        t0 = int(pd.Timestamp("2026-01-01T00:00Z").timestamp())
+        return {"unix_seconds": [t0 + 900 * i for i in range(10)],
+                "forecast_values": [1, 2, 3, 4, 5, 6, 7, 8, None, None]}
+orig_get = sources.HTTP.get
+sources.HTTP.get = lambda *a, **k: R()
+s_ec = sources._ec_series("de", "load", pd.Timestamp("2026-01-01", tz="UTC"), pd.Timestamp("2026-01-02", tz="UTC"))
+sources.HTTP.get = orig_get
+assert list(s_ec.round(2)) == [2.5, 6.5], s_ec
+print("energy-charts-Auswertung OK")

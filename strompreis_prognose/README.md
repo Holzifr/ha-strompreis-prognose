@@ -11,11 +11,13 @@ Ergebnisse per MQTT.
 | Börsenpreise holen (aWATTar AT) | jede Stunde um :07 |
 | Wetterprognose für 13 Punkte in DE/AT und deinen Standort (Open-Meteo) | jede Stunde |
 | Flussabfluss von Donau, Inn, Enns und Drau (GloFAS über Open-Meteo) | jede Stunde |
-| Last- und Wind/PV-Prognosen DE+AT (ENTSO-E, optional mit Token) | jede Stunde |
+| Last- und Wind/PV-Prognosen DE+AT (energy-charts.info ohne Anmeldung, oder ENTSO-E mit Token) | jede Stunde |
 | Modell neu trainieren und ehrlichen Rückblick über 28 Tage rechnen | täglich gegen 3 Uhr |
 | Prognose speichern und mit den echten Preisen vergleichen | jede Stunde |
 
 Beim ersten Start lädt die App rund 1,5 Jahre Historie. Das dauert einige Minuten.
+Last- und Wind/PV-Prognosen gehen nur so weit ein, wie sie zum Prognosezeitpunkt
+tatsächlich veröffentlicht waren (Folgetag ab 19 Uhr), im Training wie im Betrieb.
 
 ## Sensoren in Home Assistant
 
@@ -53,7 +55,8 @@ Voraussetzung: Die App *Mosquitto broker* läuft (ist bei dir installiert).
 |---|---|---|
 | `postleitzahl` | leer | Standort für lokales Wetter; leer = Standort aus Home Assistant |
 | `land` | AT | Land für die Postleitzahl-Suche |
-| `entsoe_token` | leer | kostenloser Token von transparency.entsoe.eu (verbessert die Prognose deutlich) |
+| `entsoe_token` | leer | kostenloser Token von transparency.entsoe.eu; ist er gesetzt, kommen Last/Wind/PV von dort |
+| `energy_charts` | an | Last/Wind/PV-Prognosen von energy-charts.info (Fraunhofer ISE) holen, wenn kein ENTSO-E-Token gesetzt ist |
 | `trainingstage` | 540 | wie viele Tage Historie zum Lernen verwendet werden |
 | `prognose_stunden` | 48 | Prognosehorizont ab jetzt |
 | `log_level` | info | Detailgrad des Protokolls |

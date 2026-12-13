@@ -15,7 +15,7 @@ import sources
 from store import Store
 
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
-VERSION = "0.1.3"
+VERSION = "0.2.0"
 
 log = logging.getLogger("strompreis")
 
@@ -26,7 +26,7 @@ def _minor(v) -> str:
 
 
 def load_options() -> dict:
-    defaults = {"postleitzahl": "", "land": "AT", "entsoe_token": "", "trainingstage": 540,
+    defaults = {"postleitzahl": "", "land": "AT", "entsoe_token": "", "energy_charts": True, "trainingstage": 540,
                 "prognose_stunden": 48, "log_level": "info"}
     try:
         with open(os.path.join(DATA_DIR, "options.json"), encoding="utf-8") as f:
@@ -118,15 +118,34 @@ class App:
         except Exception as e:  # noqa: BLE001
             self._warn("Flussdaten", e)
 
-        # 4) ENTSO-E (optional)
-        token = (self.o.get("entsoe_token") or "").strip()
-        if token:
+        # 4) Last- und Wind/PV-Prognosen: ENTSO-E mit Token, sonst energy-charts.info
+        quelle = self.lastquelle()
+        if quelle:
             lo, hi = self.store.exog_range("residuallast")
-            e_from = start if lo is None or lo > start + pd.Timedelta(days=1) else hi - pd.Timedelta(days=2)
+            first = lo is None or lo > start + pd.Timedelta(days=1)
+            e_from = start if first else hi - pd.Timedelta(days=3)
+            if first:
+                log.info("Hole Last/Wind/PV-Prognosen (%s) ab %s (einmalig, dauert etwas)", quelle, e_from.date())
             try:
-                self.store.save_exog(sources.entsoe_features(token, e_from, now + pd.Timedelta(days=3)))
+                if quelle == "ENTSO-E":
+                    df = sources.entsoe_features(self.o["entsoe_token"].strip(), e_from, now + pd.Timedelta(days=3))
+                else:
+                    df = sources.energy_charts_features(e_from, now + pd.Timedelta(days=3))
+                self.store.save_exog(df)
             except Exception as e:  # noqa: BLE001
-                self._warn("ENTSO-E", e)
+                if first:
+                    # ohne Historie lieber gar nicht: sonst lernt das Modell mit Lücken
+                    log.warning("%s-Historie nicht verfügbar: %s", quelle, e)
+                    self.status.setdefault("warnungen", []).append(f"{quelle}-Historie fehlt noch, nächster Versuch in 1 h")
+                else:
+                    self._warn(quelle, e)
+
+    def lastquelle(self) -> str | None:
+        if (self.o.get("entsoe_token") or "").strip():
+            return "ENTSO-E"
+        if self.o.get("energy_charts", True):
+            return "energy-charts"
+        return None
 
     def _warn(self, quelle: str, e: Exception):
         """Eine Datenquelle fiel aus: protokollieren und im Status melden, aber weiterrechnen."""
@@ -243,6 +262,7 @@ class App:
                 "rueckblick_28_tage": json.loads(bt) if bt else None,
                 "wichtigste_einfluesse_pct": json.loads(self.store.get_meta("wichtigkeit", "{}")),
                 "entsoe_aktiv": bool((self.o.get("entsoe_token") or "").strip()),
+                "last_wind_pv_quelle": self.lastquelle() or "keine",
                 "standort": self.ort, "fehler": self.status.get("fehler"),
                 "warnungen": self.status.get("warnungen") or [],
                 "letzte_prognose": self.store.get_meta("letzte_prognose"),
