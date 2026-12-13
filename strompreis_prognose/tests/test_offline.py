@@ -2,6 +2,7 @@
 
 Aufruf: python3 tests/test_offline.py
 """
+import requests
 import json, os, sys, tempfile, time
 import numpy as np
 import pandas as pd
@@ -105,3 +106,19 @@ assert app.need_training(fr) is False
 app.store.set_meta("version", "0.0.0")
 assert app.need_training(fr) is True, "nach Versionswechsel muss neu trainiert werden"
 print("Versionswechsel-Training OK")
+app.store.set_meta("version", main.VERSION.rsplit(".", 1)[0] + ".99")
+assert app.need_training(fr) is False, "Fehlerkorrektur-Update darf kein Neutraining auslösen"
+print("Patch-Update ohne Neutraining OK")
+
+# Ausfall von Wetter-, Preis- und Flussdienst: Durchlauf muss mit gespeicherten Daten weiterlaufen
+def down(*_a, **_k):
+    raise requests.exceptions.HTTPError("503 Server Error: Service Unavailable")
+sources.weather_forecast = down
+sources.awattar_prices = down
+sources.river_history = down
+app.cycle()
+assert app.status["phase"] == "OK mit Warnung", app.status
+assert len(app.status["warnungen"]) == 3, app.status["warnungen"]
+out = app.publish(NOW, fc)
+assert out["status"][1]["warnungen"] and out["status"][1]["letzte_prognose"]
+print("Ausfall-Test OK:", app.status["warnungen"][0][:70], "...")

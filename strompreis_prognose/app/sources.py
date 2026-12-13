@@ -10,9 +10,19 @@ import numpy as np
 import pandas as pd
 import requests
 
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+
 log = logging.getLogger(__name__)
 HTTP = requests.Session()
 HTTP.headers["User-Agent"] = "strompreis-prognose-ha-app/0.1"
+# Kurze Aussetzer der Datendienste (503, 429, Verbindungsabbruch) selbst abfangen:
+# bis zu 3 Wiederholungen mit 10 s, 20 s, 40 s Pause.
+_RETRY = Retry(total=3, connect=3, read=2, status=3, backoff_factor=10,
+               status_forcelist=(429, 500, 502, 503, 504), allowed_methods=("GET",),
+               respect_retry_after_header=True, raise_on_status=False)
+HTTP.mount("https://", HTTPAdapter(max_retries=_RETRY))
+HTTP.mount("http://", HTTPAdapter(max_retries=Retry(total=2, backoff_factor=2)))
 TIMEOUT = 60
 
 # Wetterpunkte, die den Preis bestimmen: Wind im Norden, Sonne im Süden,
@@ -123,7 +133,7 @@ def _om_frame(js, names) -> pd.DataFrame:
     return pd.DataFrame(cols)
 
 
-def _om_request(url: str, points: dict, extra: dict) -> pd.DataFrame:
+def _om_request(url: str, points: dict, extra: dict, timeout: float = TIMEOUT * 2) -> pd.DataFrame:
     names = list(points)
     params = {
         "latitude": ",".join(f"{points[n][0]:.4f}" for n in names),
@@ -133,7 +143,7 @@ def _om_request(url: str, points: dict, extra: dict) -> pd.DataFrame:
         "timezone": "UTC",
         **extra,
     }
-    r = HTTP.get(url, params=params, timeout=TIMEOUT * 2)
+    r = HTTP.get(url, params=params, timeout=timeout)
     r.raise_for_status()
     return _om_frame(r.json(), names)
 
@@ -153,7 +163,7 @@ def weather_history(points: dict, start: pd.Timestamp, end: pd.Timestamp) -> pd.
 
 def weather_forecast(points: dict) -> pd.DataFrame:
     return _om_request("https://api.open-meteo.com/v1/forecast", points,
-                       {"past_days": 3, "forecast_days": 4})
+                       {"past_days": 3, "forecast_days": 4}, timeout=TIMEOUT)
 
 
 def weather_features(raw: pd.DataFrame) -> pd.DataFrame:

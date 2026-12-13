@@ -15,8 +15,14 @@ import sources
 from store import Store
 
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
-VERSION = "0.1.2"
+VERSION = "0.1.3"
+
 log = logging.getLogger("strompreis")
+
+
+def _minor(v) -> str:
+    """'0.1.3' -> '0.1': nur eine Änderung dieser Stellen verlangt ein neues Training."""
+    return ".".join(str(v or "").split(".")[:2])
 
 
 def load_options() -> dict:
@@ -75,7 +81,12 @@ class App:
         last = self.store.last_price_time()
         p_from = start if last is None else last - pd.Timedelta(days=2)
         log.info("Hole Preise ab %s", p_from)
-        self.store.save_prices(sources.awattar_prices(p_from, now + pd.Timedelta(days=2)))
+        try:
+            self.store.save_prices(sources.awattar_prices(p_from, now + pd.Timedelta(days=2)))
+        except Exception as e:  # noqa: BLE001
+            if last is None:
+                raise  # ohne jede Preis-Historie geht nichts
+            self._warn("Börsenpreise", e)
 
         # 2) Wetter: Historie einmalig, dann laufend Prognose
         lo, hi = self.store.exog_range("wind_de_ms")
@@ -84,7 +95,13 @@ class App:
             self._weather_hist(start, hist_end)
         elif hi < hist_end:
             self._weather_hist(hi.normalize(), hist_end)
-        self.store.save_exog(sources.weather_features(sources.weather_forecast(self.points)))
+        try:
+            self.store.save_exog(sources.weather_features(sources.weather_forecast(self.points)))
+        except Exception as e:  # noqa: BLE001
+            # Die zuletzt geholte Prognose reicht 4 Tage voraus: damit weiterrechnen.
+            if hi is None:
+                raise
+            self._warn("Wetterprognose", e)
 
         # 3) Flüsse (täglicher Abfluss)
         lo, hi = self.store.exog_range("abfluss_summe")
@@ -99,7 +116,7 @@ class App:
             daily = pd.concat([daily, fc])
             self.store.save_exog(sources.river_hourly(daily, now + pd.Timedelta(days=4)))
         except Exception as e:  # noqa: BLE001
-            log.warning("Flussdaten nicht verfügbar: %s", e)
+            self._warn("Flussdaten", e)
 
         # 4) ENTSO-E (optional)
         token = (self.o.get("entsoe_token") or "").strip()
@@ -109,7 +126,13 @@ class App:
             try:
                 self.store.save_exog(sources.entsoe_features(token, e_from, now + pd.Timedelta(days=3)))
             except Exception as e:  # noqa: BLE001
-                log.warning("ENTSO-E nicht verfügbar: %s", e)
+                self._warn("ENTSO-E", e)
+
+    def _warn(self, quelle: str, e: Exception):
+        """Eine Datenquelle fiel aus: protokollieren und im Status melden, aber weiterrechnen."""
+        msg = f"{quelle} nicht erreichbar, rechne mit gespeicherten Daten weiter ({str(e)[:120]})"
+        log.warning(msg)
+        self.status.setdefault("warnungen", []).append(msg)
 
     def _weather_hist(self, a: pd.Timestamp, b: pd.Timestamp):
         log.info("Hole Wetter-Historie %s bis %s (einmalig, dauert etwas)", a.date(), b.date())
@@ -151,8 +174,8 @@ class App:
         if self.models is None:
             return True
         last = self.store.get_meta("trainiert")
-        if not last or self.store.get_meta("version") != VERSION:
-            return True  # nach einem App-Update sofort neu trainieren
+        if not last or _minor(self.store.get_meta("version")) != _minor(VERSION):
+            return True  # nach einem Funktions-Update sofort neu trainieren (nicht bei reinen Fehlerkorrekturen)
         age = pd.Timestamp.now(tz="UTC") - pd.Timestamp(last)
         local_hour = pd.Timestamp.now(tz=model.TZ).hour
         return age > pd.Timedelta(hours=30) or (age > pd.Timedelta(hours=12) and local_hour == 3)
@@ -161,6 +184,7 @@ class App:
     def cycle(self):
         now = pd.Timestamp.now(tz="UTC").floor("1h")
         self.status["phase"] = "Daten"
+        self.status["warnungen"] = []
         self.update_data()
         fr = self.frame(now)
         if self.need_training(fr):
@@ -174,7 +198,8 @@ class App:
         if not fc.empty:
             self.store.save_forecast(now, fc)
         self.store.prune_forecasts()
-        self.status["phase"] = "OK"
+        self.status["phase"] = "OK mit Warnung" if self.status.get("warnungen") else "OK"
+        self.store.set_meta("letzte_prognose", iso(pd.Timestamp.now(tz="UTC")))
         self.publish(now, fc)
 
     # ---------------------------------------------------------------- Ausgabe
@@ -219,6 +244,8 @@ class App:
                 "wichtigste_einfluesse_pct": json.loads(self.store.get_meta("wichtigkeit", "{}")),
                 "entsoe_aktiv": bool((self.o.get("entsoe_token") or "").strip()),
                 "standort": self.ort, "fehler": self.status.get("fehler"),
+                "warnungen": self.status.get("warnungen") or [],
+                "letzte_prognose": self.store.get_meta("letzte_prognose"),
             }),
         }
 
