@@ -91,3 +91,17 @@ print("Günstigste Stunde:", out["guenstigste_stunde"][0])
 print("Größe Attribute (Bytes):", len(json.dumps(attrs)))
 assert len(json.dumps(attrs)) < 16000, "HA speichert Attribute über 16 KB nicht"
 print("ALLE TESTS OK")
+
+# Zweiter Durchlauf: Flussdaten-Abfrage darf nicht in der Zukunft beginnen
+calls = []
+orig = sources.river_history
+def spy(a, b):
+    calls.append((a, b)); return orig(a, b)
+sources.river_history = spy
+app.update_data()
+assert calls and all(a <= b for a, b in calls), calls
+print("Flussdaten-Folgeabruf OK:", calls[-1][0].date(), "bis", calls[-1][1].date())
+assert app.need_training(fr) is False
+app.store.set_meta("version", "0.0.0")
+assert app.need_training(fr) is True, "nach Versionswechsel muss neu trainiert werden"
+print("Versionswechsel-Training OK")

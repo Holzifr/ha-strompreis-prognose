@@ -15,6 +15,7 @@ import sources
 from store import Store
 
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
+VERSION = "0.1.2"
 log = logging.getLogger("strompreis")
 
 
@@ -91,7 +92,9 @@ class App:
             if lo is None or lo > start + pd.Timedelta(days=1):
                 daily = sources.river_history(start, now)
             else:
-                daily = sources.river_history(hi.normalize() - pd.Timedelta(days=3), now)
+                # gespeicherte Werte reichen dank Prognose in die Zukunft: Historie nur bis heute
+                r_from = min(hi, now).normalize() - pd.Timedelta(days=3)
+                daily = sources.river_history(r_from, now)
             fc = sources.river_forecast()
             daily = pd.concat([daily, fc])
             self.store.save_exog(sources.river_hourly(daily, now + pd.Timedelta(days=4)))
@@ -137,6 +140,7 @@ class App:
         self.models = model.fit(X, y, w, fr.feature_names)
         model.save_models(self.models, DATA_DIR)
         self.store.set_meta("trainiert", iso(pd.Timestamp.now(tz="UTC")))
+        self.store.set_meta("version", VERSION)
         self.store.set_meta("trainingszeilen", len(y))
         self.store.set_meta("wichtigkeit", json.dumps(model.importance(self.models, fr.feature_names)))
         log.info("Training fertig: %d Zeilen, %.0f s", len(y), time.time() - t0)
@@ -147,8 +151,8 @@ class App:
         if self.models is None:
             return True
         last = self.store.get_meta("trainiert")
-        if not last:
-            return True
+        if not last or self.store.get_meta("version") != VERSION:
+            return True  # nach einem App-Update sofort neu trainieren
         age = pd.Timestamp.now(tz="UTC") - pd.Timestamp(last)
         local_hour = pd.Timestamp.now(tz=model.TZ).hour
         return age > pd.Timedelta(hours=30) or (age > pd.Timedelta(hours=12) and local_hour == 3)
