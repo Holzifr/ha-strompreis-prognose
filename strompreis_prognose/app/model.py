@@ -9,6 +9,7 @@ Zielgröße ist der Abstand zum Durchschnittspreis der letzten 7 bekannten Tage.
 Das hält das Modell stabil, wenn sich das Preisniveau verschiebt.
 """
 import logging
+import os
 
 import holidays
 import lightgbm as lgb
@@ -159,6 +160,8 @@ def save_models(models, directory: str) -> None:
 
 
 def load_models(directory: str, names) -> dict | None:
+    if not all(os.path.exists(f"{directory}/modell_{k}.txt") for k in QUANTILES):
+        return None  # erster Start: noch kein Modell gespeichert
     try:
         models = {k: lgb.Booster(model_file=f"{directory}/modell_{k}.txt") for k in QUANTILES}
     except Exception:  # noqa: BLE001
@@ -191,6 +194,16 @@ def backtest(fr: Frame, horizon: int, test_days: int = 28) -> dict:
            "mae_modell": float(np.mean(np.abs(p - yte))),
            "mae_naiv_vortag": float(np.nanmean(np.abs(naive - yte))),
            "abdeckung_80": float(np.mean((yte >= lo) & (yte <= hi)))}
+    # Quantil-Bänder von LightGBM sind oft zu schmal: Faktor suchen, mit dem
+    # im Rückblick 80 % der echten Preise im Band liegen
+    faktor = 1.0
+    for f in np.arange(1.0, 6.01, 0.05):
+        cov = np.mean((yte >= p - f * (p - lo)) & (yte <= p + f * (hi - p)))
+        faktor = float(f)
+        if cov >= 0.8:
+            break
+    res["band_faktor"] = round(faktor, 2)
+    res["abdeckung_80_mit_faktor"] = float(np.mean((yte >= p - faktor * (p - lo)) & (yte <= p + faktor * (hi - p))))
     for a, b in ((1, 24), (25, 48), (49, 72)):
         m = (ahead >= a) & (ahead <= b)
         if m.any():
@@ -214,7 +227,7 @@ def importance(models, names, top: int = 12) -> dict:
     return {k: round(float(v), 1) for k, v in s.head(top).items()}
 
 
-def forecast_now(models, fr: Frame, issue: pd.Timestamp, horizon: int) -> pd.DataFrame:
+def forecast_now(models, fr: Frame, issue: pd.Timestamp, horizon: int, band: float = 1.0) -> pd.DataFrame:
     """Prognose ab der letzten bekannten Preisstunde bis issue + horizon."""
     valid = np.where(~np.isnan(fr.P))[0]
     kp = int(valid.max())
@@ -229,4 +242,5 @@ def forecast_now(models, fr: Frame, issue: pd.Timestamp, horizon: int) -> pd.Dat
     if j is None:
         return pd.DataFrame(columns=["p", "lo", "hi"])
     p, lo, hi = predict(models, X, fr.feature_names)
+    lo, hi = p - band * (p - lo), p + band * (hi - p)
     return pd.DataFrame({"p": p + base, "lo": lo + base, "hi": hi + base}, index=fr.idx[j])

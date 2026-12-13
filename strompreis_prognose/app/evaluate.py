@@ -59,6 +59,8 @@ def metrics(pairs: pd.DataFrame, prices: pd.Series, now: pd.Timestamp) -> dict:
         hrs = pairs.index[m7].tz_convert("Europe/Vienna").hour
         res["bias_je_stunde_7d"] = {int(h): round(float(v), 1)
                                     for h, v in err[m7].groupby(hrs).mean().items()}
+        res["mae_je_stunde_7d"] = {int(h): round(float(v), 1)
+                                   for h, v in err[m7].abs().groupby(hrs).mean().items()}
     return res
 
 

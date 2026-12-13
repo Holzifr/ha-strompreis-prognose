@@ -162,12 +162,16 @@ class App:
         if self.need_training(fr):
             self.train(fr)
         self.status["phase"] = "Prognose"
-        fc = model.forecast_now(self.models, fr, now, self.H)
+        try:
+            band = float(json.loads(self.store.get_meta("backtest") or "{}").get("band_faktor", 1.0))
+        except (TypeError, ValueError):
+            band = 1.0
+        fc = model.forecast_now(self.models, fr, now, self.H, band=band)
         if not fc.empty:
             self.store.save_forecast(now, fc)
         self.store.prune_forecasts()
-        self.publish(now, fc)
         self.status["phase"] = "OK"
+        self.publish(now, fc)
 
     # ---------------------------------------------------------------- Ausgabe
     def build_output(self, now: pd.Timestamp, fc: pd.DataFrame) -> dict:

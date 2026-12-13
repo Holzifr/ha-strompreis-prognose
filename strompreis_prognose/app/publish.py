@@ -9,7 +9,7 @@ import requests
 log = logging.getLogger(__name__)
 PREFIX = "strompreis_prognose"
 DEVICE = {"identifiers": ["strompreis_prognose_app"], "name": "Strompreis-Prognose",
-          "manufacturer": "Eigenbau", "model": "LightGBM 48 h", "sw_version": "0.1.0"}
+          "manufacturer": "Eigenbau", "model": "LightGBM 48 h", "sw_version": "0.1.1"}
 AVAIL = f"{PREFIX}/status"
 
 # object_id -> Discovery-Konfiguration
@@ -76,7 +76,7 @@ class Publisher:
             self.c.publish(f"homeassistant/sensor/{PREFIX}/{oid}/config", json.dumps(payload), retain=True)
 
     def state(self, oid: str, value, attrs: dict | None = None):
-        v = "unknown" if value is None else value
+        v = "None" if value is None else value  # "None" = unbekannt in HA-MQTT
         self.c.publish(f"{PREFIX}/{oid}/state", str(v), retain=True)
         if attrs is not None:
             self.c.publish(f"{PREFIX}/{oid}/attr", json.dumps(attrs, ensure_ascii=False), retain=True)
