@@ -59,6 +59,11 @@ class Store:
         with closing(self._c()) as c:
             return dict(c.execute("SELECT ts, kwh FROM actual WHERE ts >= ? AND ts < ?", (t0, t1)).fetchall())
 
+    def drop_actual_above(self, cap: float) -> int:
+        """Unmögliche Stundenwerte löschen (Zählersprung nach Neustart des Zählers)."""
+        with closing(self._c()) as c, c:
+            return c.execute("DELETE FROM actual WHERE kwh > ?", (cap,)).rowcount
+
     def last_actual(self) -> int | None:
         with closing(self._c()) as c:
             return c.execute("SELECT MAX(ts) FROM actual").fetchone()[0]

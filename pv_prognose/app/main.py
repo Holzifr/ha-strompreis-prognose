@@ -15,7 +15,7 @@ import sources
 from store import Store
 
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 H = 3600
 LEAD = 6 * H        # bewertet wird, was mindestens 6 h vorher vorhergesagt war
 log = logging.getLogger("pv")
@@ -57,6 +57,11 @@ class App:
         self.models = [m for m in opts.get("modelle") or [] if m]
         self.sites = [s.strip() for s in str(opts.get("solcast_site_ids") or "").split(",") if s.strip()]
         self.key = str(opts.get("solcast_api_key") or "").strip()
+        # Mehr als 1,5 x die gesamte Modulleistung in einer Stunde ist unmöglich: Zählersprung
+        self.cap = 1.5 * sum(float(p["kwp"]) for p in opts["flaechen"]) + 1.0
+        n = self.store.drop_actual_above(self.cap)
+        if n:
+            log.info("%d unmögliche Stundenwert(e) aus der Ablage entfernt", n)
         log.info("Standort %.3f, %.3f (%s), %d Fläche(n), Modelle: %s, Solcast: %s", self.lat, self.lon, tzname,
                  len(opts["flaechen"]), ", ".join(self.models), "an" if self.key and self.sites else "aus")
 
@@ -98,7 +103,11 @@ class App:
         last = self.store.last_actual()
         start = max(now - 10 * 86400, (last - 3 * H) if last else 0)
         try:
-            self.store.save_actual(sources.ha_actual(self.o["ist_sensor"], start - start % H, issue))
+            vals = sources.ha_actual(self.o["ist_sensor"], start - start % H, issue)
+            bad = {t: v for t, v in vals.items() if v > self.cap}
+            if bad:
+                log.warning("Ignoriere %d unmögliche Stundenwert(e) über %.1f kWh (Zählersprung)", len(bad), self.cap)
+            self.store.save_actual({t: v for t, v in vals.items() if v <= self.cap})
         except Exception as e:  # noqa: BLE001
             self._warn(f"Ist-Erzeugung ({self.o['ist_sensor']})", e)
 
