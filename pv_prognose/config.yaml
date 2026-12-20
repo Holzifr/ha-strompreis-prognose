@@ -1,5 +1,5 @@
 name: PV-Prognose
-version: "0.1.0"
+version: "0.1.1"
 slug: pv_prognose
 description: Lernende PV-Prognose aus mehreren Wettermodellen (Open-Meteo) und optional Solcast, laufend mit deiner echten Erzeugung abgeglichen
 arch:

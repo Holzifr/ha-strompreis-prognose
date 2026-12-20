@@ -9,7 +9,7 @@ import requests
 log = logging.getLogger(__name__)
 PREFIX = "pv_prognose"
 DEVICE = {"identifiers": ["pv_prognose_app"], "name": "PV-Prognose",
-          "manufacturer": "Eigenbau", "model": "Mehrmodell-Mischung", "sw_version": "0.1.0"}
+          "manufacturer": "Eigenbau", "model": "Mehrmodell-Mischung", "sw_version": "0.1.1"}
 AVAIL = f"{PREFIX}/status"
 
 _E = {"device_class": "energy", "unit_of_measurement": "kWh", "icon": "mdi:solar-power-variant"}

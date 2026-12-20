@@ -118,7 +118,10 @@ def fake_solcast(key, sites):
 
 
 def fake_actual(entity, a, b):
-    return {t: actual(t) for t in range(a - a % H, b, H)}
+    out = {t: actual(t) for t in range(a - a % H, b, H)}
+    if a - a % H <= START + 30 * H < b:
+        out[START + 30 * H] = 28349.7  # Zählersprung wie nach einem Neustart
+    return out
 
 
 NOW = [START]
