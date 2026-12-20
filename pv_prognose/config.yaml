@@ -1,0 +1,48 @@
+name: PV-Prognose
+version: "0.1.0"
+slug: pv_prognose
+description: Lernende PV-Prognose aus mehreren Wettermodellen (Open-Meteo) und optional Solcast, laufend mit deiner echten Erzeugung abgeglichen
+arch:
+  - aarch64
+  - amd64
+init: false
+startup: application
+boot: auto
+homeassistant_api: true
+services:
+  - mqtt:need
+options:
+  flaechen:
+    - name: Dach
+      neigung: 7
+      azimut: 180
+      kwp: 8.82
+  wechselrichter_kw: 0
+  modelle:
+    - icon_seamless
+    - ecmwf_ifs025
+    - meteofrance_seamless
+    - gfs_seamless
+  ist_sensor: sensor.evcc_pv_energy
+  vergleich_sensor: sensor.energy_production_today
+  solcast_api_key: ""
+  solcast_site_ids: ""
+  solcast_abrufe_pro_tag: 6
+  lerntage: 21
+  log_level: info
+schema:
+  flaechen:
+    - name: str
+      neigung: int(0,90)
+      azimut: int(0,359)
+      kwp: float(0.1,200)
+  wechselrichter_kw: float(0,200)
+  modelle:
+    - list(icon_seamless|icon_d2|ecmwf_ifs025|meteofrance_seamless|gfs_seamless|ukmo_seamless|knmi_seamless|metno_seamless)
+  ist_sensor: str
+  vergleich_sensor: str?
+  solcast_api_key: password?
+  solcast_site_ids: str?
+  solcast_abrufe_pro_tag: int(1,10)
+  lerntage: int(7,90)
+  log_level: list(debug|info|warning)
